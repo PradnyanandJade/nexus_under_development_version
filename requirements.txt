@@ -1,0 +1,13 @@
+langchain
+langgraph
+langchain_openai
+langchain_huggingface
+langchain_community
+pydantic
+typing
+langgraph-checkpoint-postgres
+psycopg-binary
+fastapi
+pypdf
+sentence-transformers
+chromadb
