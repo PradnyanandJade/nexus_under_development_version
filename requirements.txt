@@ -12,3 +12,4 @@ pypdf
 sentence-transformers
 chromadb
 langchain_chroma
+tiktoken
