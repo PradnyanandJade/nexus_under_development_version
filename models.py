@@ -5,6 +5,10 @@ import hashlib
 from pathlib import Path
 from rag import embed_document
 
+
+DOCUMENTS_DIR = 'documents'
+os.makedirs(DOCUMENTS_DIR,exist_ok=True)
+
 def create_tables():
     with conn.cursor() as cur:
         cur.execute(""" 
@@ -54,7 +58,6 @@ def create_tables():
             )
         """)
 
-
 create_tables()
 
 def insert_conversation(thread_id,title):
@@ -77,7 +80,6 @@ def delete_conversation(thread_id):
             (thread_id,)
         )
 
-
 def get_conversation(thread_id):
     with conn.cursor() as cur:
         cur.execute(
@@ -99,8 +101,6 @@ def get_all_conversations():
         """)
         rows = cur.fetchall()
     return rows
-
-
 
 def rename_conversation(thread_id, title):
     with conn.cursor() as cur:
@@ -137,7 +137,6 @@ def get_messages_by_conversation_id(thread_id):
         rows = cur.fetchall()
     return rows
 
-
 def insert_document(document_id,filename, filepath,file_hash, vector_collection):
     with conn.cursor() as cur:
         cur.execute(
@@ -155,8 +154,6 @@ def insert_document(document_id,filename, filepath,file_hash, vector_collection)
         )
     return document_id
 
-DOCUMENTS_DIR = 'documents'
-os.makedirs(DOCUMENTS_DIR,exist_ok=True)
 def save_file(uploaded_file):
     filepath = Path(DOCUMENTS_DIR)/uploaded_file.name
     with open(filepath,"wb") as f:

@@ -2,7 +2,8 @@ from langgraph.graph import StateGraph,START,END,add_messages
 from langchain_openai import ChatOpenAI
 from langchain_community.document_loaders import PyPDFLoader,DirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_community.vectorstores import Chroma
+# from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_core.prompts import PromptTemplate
 from dotenv import load_dotenv
@@ -49,7 +50,7 @@ def embed_document(filepath,document_id):
     loader = PyPDFLoader(file_path=filepath)
     documents = loader.load()
     for document in documents:
-        document.metadata['document_id']=document_id
+        document.metadata['document_id']=str(document_id)
     chunks = splitter.split_documents(documents=documents)
     vectorstore.add_documents(chunks)
 

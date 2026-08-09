@@ -64,7 +64,7 @@ if st.button(button_text):
 
 if st.session_state.show_upload:
     uploaded_files = st.file_uploader(
-        "",
+        "Upload PDF",
         type=["pdf"],
         accept_multiple_files=True,
         label_visibility="collapsed"
@@ -75,11 +75,6 @@ if st.session_state.show_upload:
             add_document(file,st.session_state['thread_id'])
         st.rerun()
 
-# documents_for_conversation_id = get_documents_by_conversation_id(st.session_state['thread_id'])
-# with st.container(border=True):
-#     st.markdown("**📄 Attached Documents**")
-#     for document in documents_for_conversation_id:
-#         st.write(document)
 
 with st.container(border=True):
     st.markdown("**📄 Attached Documents**")
