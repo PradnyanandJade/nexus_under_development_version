@@ -13,12 +13,18 @@ if "thread_id" not in st.session_state:
     else:
         st.session_state["thread_id"] = None
 
+if "latest_citations" not in st.session_state:
+    st.session_state.latest_citations = []
+
+if "latest_web_sources" not in st.session_state:
+    st.session_state.latest_web_sources = []
 
 st.sidebar.title("Nexus")
 st.sidebar.divider(width='stretch')
 
 if st.sidebar.button("New Chat"):
-    st.session_state.latest_citations = None
+    st.session_state.latest_citations = []
+    st.session_state.latest_web_sources = []
     thread_id = str(uuid.uuid4())
     st.session_state['thread_id'] = thread_id
     insert_conversation(thread_id,"New Chat")
@@ -35,7 +41,8 @@ for thread_id,title in chats:
         st.sidebar.success(title)
     else:
         if st.sidebar.button(title,key=thread_id,use_container_width=True):
-            st.session_state.latest_citations = None
+            st.session_state.latest_citations = []
+            st.session_state.latest_web_sources = []
             st.session_state['thread_id'] = thread_id
             st.rerun()
 
@@ -60,6 +67,22 @@ if st.session_state.get("latest_citations"):
             f"📄 {filename} — Page {page}"
         ):
             st.write(content)
+
+if st.session_state.latest_web_sources:
+    st.markdown("**🌐 Web Sources:**")
+    for source in st.session_state.latest_web_sources:
+        with st.expander(
+            source.get("title", "Web Source")
+        ):
+            preview = source.get("content", "")
+            if len(preview) > 300:
+                preview = preview[:300] + "..."
+            st.write(preview)
+            url = source.get("url")
+            if url:
+                st.markdown(
+                    f"[Read Full Reference]({url})"
+                )
 
 
 if "show_upload" not in st.session_state:
@@ -119,6 +142,9 @@ with st.container(border=True):
 user_input = st.chat_input("Enter the command")
 
 if user_input:
+    st.session_state.latest_citations = []
+    st.session_state.latest_web_sources = []
+
     with st.chat_message('user'):
         st.write(user_input)
     with st.chat_message("assistant"):
@@ -126,6 +152,8 @@ if user_input:
         status_placeholder = st.empty()
         answer = ''
         citations = []
+        web_sources = []
+
         for event in chat(
             thread_id=st.session_state['thread_id'],
             user_input=user_input
@@ -135,11 +163,23 @@ if user_input:
                     status_placeholder.caption(
                         "🔎 Searching attached documents..."
                     )
+
+                elif event["tool"] == "tavily_search":
+                    status_placeholder.caption(
+                        "🌐 Searching the web..."
+                    )
             elif event["type"] == "token":
                 status_placeholder.empty()
                 answer += event["content"]
                 response_placeholder.markdown(answer)
             elif event["type"] == "citations":
                 citations = event["citations"]
+            elif event["type"] == "web_sources":
+                web_sources = event["sources"]
+        
+
         st.session_state.latest_citations = citations
+        st.session_state.latest_web_sources = web_sources
+        status_placeholder.empty()
+
     st.rerun()

@@ -14,3 +14,4 @@ chromadb
 langchain_chroma
 tiktoken
 rank_bm25
+tavily

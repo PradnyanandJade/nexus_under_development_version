@@ -18,7 +18,7 @@ from rag import query_documents
 from langchain.messages import RemoveMessage
 import tiktoken
 import json
-
+from tavily import TavilyClient
 # -------------------------Loading------------------------------------------------
 
 load_dotenv()
@@ -118,7 +118,33 @@ def ask_document(
         "citations": citations
     })
 
-tools = [ask_document]
+
+tavily = TavilyClient(
+    api_key=os.getenv("TAVILY_API_KEY")
+)
+
+@tool
+def tavily_search(query:str):
+    """
+    Search the web for information needed to answer the user's question.
+
+    Use this tool when:
+    - the user asks for current or latest information
+    - the user explicitly asks to search the web
+
+    This tool only retrieves relevant web results.
+    Do not answer the user's question inside this tool.
+    The main LLM will use the returned results to generate the final answer.
+    """
+    response = tavily.search(
+        query=query,
+        max_results=3
+    )
+    return json.dumps({
+        "results": response["results"]
+    })
+
+tools = [ask_document,tavily_search]
 
 # -------------------------Context-Compression------------------------------------------------
 
@@ -344,12 +370,27 @@ def chat(thread_id, user_input):
         elif isinstance(message,ToolMessage):
             try:
                 tool_result = json.loads(message.content)
-                citations = tool_result.get('citations',[])
-                if citations:
-                    yield{
-                        'type':'citations',
-                        'citations':citations
-                    }
+                if message.name == 'ask_document':
+                    citations = tool_result.get('citations',[])
+                    if citations:
+                        yield{
+                            'type':'citations',
+                            'citations':citations
+                        }
+                elif message.name == 'tavily_search':
+                    results = tool_result.get('results',[])
+                    web_sources = []
+                    for result in results:
+                        web_sources.append({
+                            "title": result.get("title"),
+                            "url": result.get("url"),
+                            "content": result.get("content")
+                        })
+                    if web_sources:
+                        yield {
+                            "type": "web_sources",
+                            "sources": web_sources
+                        }
             except json.JSONDecodeError:
                 pass
 
