@@ -5,7 +5,7 @@ from langchain_openai import ChatOpenAI
 from langchain_huggingface import ChatHuggingFace,HuggingFaceEndpoint
 from typing import Literal,List,Annotated,Optional
 from typing_extensions import TypedDict
-from langchain_core.messages import BaseMessage,HumanMessage,AIMessage,SystemMessage
+from langchain_core.messages import BaseMessage,HumanMessage,AIMessage,SystemMessage,ToolMessage
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 import os
@@ -17,6 +17,7 @@ from langchain_core.tools import tool
 from rag import query_documents
 from langchain.messages import RemoveMessage
 import tiktoken
+import json
 
 # -------------------------Loading------------------------------------------------
 
@@ -108,10 +109,14 @@ def ask_document(
         summary=state.get("summary")
     )
     print(f'rewritten: {rewritten_query}\n' )
-    return query_documents(
+    answer,citations = query_documents(
         query=rewritten_query,
         document_ids=document_ids
     )
+    return json.dumps({
+        "answer": answer,
+        "citations": citations
+    })
 
 tools = [ask_document]
 
@@ -312,16 +317,44 @@ def chat(thread_id, user_input):
     
 
     config = {"configurable": {"thread_id": thread_id}}
-    response = workflow.invoke({
+    full_response = ""
+    for message,metadata in workflow.stream(
+        {
             "messages": [HumanMessage(content=user_input)], 
             "conversation_id": thread_id
         },
-        config=config
-    )
+        config=config,
+        stream_mode='messages'
+    ):
+        node = metadata.get('langgraph_node')
+        if node == 'chatting_llm' and isinstance(message,AIMessage):
+            if message.tool_calls:
+                for tool_call in message.tool_calls:
+                    yield{
+                        'type':'tool_call',
+                        'tool':tool_call['name']
+                    }
+                continue
+            if message.content and isinstance(message.content,str):
+                full_response += message.content
+                yield{
+                    'type':'token',
+                    'content':message.content
+                }
+        elif isinstance(message,ToolMessage):
+            try:
+                tool_result = json.loads(message.content)
+                citations = tool_result.get('citations',[])
+                if citations:
+                    yield{
+                        'type':'citations',
+                        'citations':citations
+                    }
+            except json.JSONDecodeError:
+                pass
+
     insert_message(thread_id=thread_id,role='user',content=user_input)
-    insert_message(thread_id=thread_id,role='assistant',content=response["messages"][-1].content)
+    insert_message(thread_id=thread_id,role='assistant',content=full_response)
 
     if chat_row[1] == "New Chat":
         create_a_title(thread_id)
-
-    return response["messages"][-1].content
