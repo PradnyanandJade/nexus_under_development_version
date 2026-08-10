@@ -14,7 +14,7 @@ if "thread_id" not in st.session_state:
         st.session_state["thread_id"] = None
 
 
-st.sidebar.title("Chats")
+st.sidebar.title("Nexus")
 st.sidebar.divider(width='stretch')
 
 if st.sidebar.button("New Chat"):
