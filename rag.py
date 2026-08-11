@@ -11,6 +11,8 @@ import os
 import re
 from langchain_community.retrievers import BM25Retriever
 import pickle
+from typing import Optional
+from pydantic import BaseModel,Field
 
 load_dotenv()
 
@@ -150,11 +152,9 @@ def reciprocal_rank_fusion(vector_results,bm25_results,vector_weight=0.7,bm25_we
         for key,_ in ranked[:top_k]
     ]
 
-def retrieve_context(query,document_ids):
-
+def retrieve_context(query, document_ids):
     document_ids = [str(document_id) for document_id in document_ids]
-
-    # vector retriever
+    # Vector retriever
     vector_retriever = vectorstore.as_retriever(
         search_type="mmr",
         search_kwargs={
@@ -169,17 +169,16 @@ def retrieve_context(query,document_ids):
         }
     )
     vector_results = vector_retriever.invoke(query)
-
-    # bm25 retriever
     bm25_results = []
     for document_id in document_ids:
-        bm25_retriever = load_bm25_index(document_id=document_id)
+        bm25_retriever = load_bm25_index(
+            document_id=document_id
+        )
         if bm25_retriever:
-            bm25_results.extend(
-                bm25_retriever.invoke(query)
-            )
+            results = bm25_retriever.invoke(query)
+            bm25_results.extend(results)
 
-    # combining the results by ranking 
+    # RRF
     hybrid_results = reciprocal_rank_fusion(
         vector_results=vector_results,
         bm25_results=bm25_results,
@@ -190,23 +189,73 @@ def retrieve_context(query,document_ids):
     )
     return process_context(hybrid_results)
 
+class ContextRelevance(BaseModel):
+    relevant: bool = Field(
+        description=(
+            "True if the retrieved context contains enough relevant "
+            "information to answer the query. False if the context "
+            "is irrelevant or insufficient."
+        )
+    )
 
+    reason: Optional[str] = Field(
+        default=None,
+        description="Short explanation when the context is not relevant."
+    )
 
-query_template = """
-You are a helpful AI assistant.
+#--------------------context-relevance-guardrail-------------------------------
+context_relevance_prompt = """
+You are a RAG context relevance checker.
 
-Answer the user's question using ONLY the information provided in the context.
+Your task is to determine whether the retrieved context is relevant
+and sufficient for answering the user's query.
 
 Rules:
+
+- Return relevant=True if the context contains information that
+    directly helps answer the query.
+- Return relevant=False if the context is unrelated to the query.
+- Return relevant=False if the context does not contain enough
+    information to answer the query.
 - Do not use your own knowledge.
-- Do not make up or infer information.
+- Do not judge whether the answer is correct.
+- Only evaluate the relationship between the query and the context.
+
+Query:
+{query}
+
+Retrieved Context:
+{context}
+"""
+
+context_relevance_prompt_template = PromptTemplate.from_template(
+    context_relevance_prompt
+)
+
+def context_relevance_guardrail(query,context):
+    prompt = context_relevance_prompt_template.invoke({
+        "query": query,
+        "context": context
+    })
+    result = llm.with_structured_output(
+        ContextRelevance
+    ).invoke(prompt)
+    return result
+
+query_template = """
+You are a document question-answering system.
+
+Answer the user's question using ONLY the information
+explicitly contained in the retrieved context.
+
+Rules:
+
+- Do NOT use your pretrained knowledge.
+- Do NOT use general world knowledge.
+- Do NOT add facts that are not present in the context.
+- Do NOT infer information that is not supported by the context.
 - Cite factual claims using [Source N].
 - Only use source numbers provided in the context.
-- Do not mention filenames or page numbers.
-- If the context does not contain enough information to answer the question, respond exactly:
-    "The given context is not sufficient to answer the query."
-- Keep the answer clear and concise.
-
 
 Context:
 {context}
@@ -221,6 +270,29 @@ query_prompt = PromptTemplate.from_template(
 
 def query_documents(query,document_ids):
     context,citation = retrieve_context(query=query,document_ids=document_ids)
+    if not context.strip():
+        return {
+            "status": "insufficient_context",
+            "answer": "The given context is not sufficient to answer the query.",
+            "reason": "context is empty",
+            "citations": []
+        }
+    relevance = context_relevance_guardrail(
+        query=query,
+        context=context
+    )
+    if not relevance.relevant:
+        return {
+            "status": "insufficient_context",
+            "answer": "The given context is not sufficient to answer the query.",
+            "reason": relevance.reason,
+            "citations": []
+        }
     prompt = query_prompt.invoke({'context':context,'question':query})
     result = llm.invoke(prompt)
-    return result.content,citation
+    return {
+        "status": "success",
+        "answer": result.content,
+        "reason": None,
+        "citations": citation
+    }
